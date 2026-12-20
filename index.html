@@ -722,6 +722,33 @@
             animation: aparece .8s 2.2s ease both;
         }
 
+        /* Botón que aparece al terminar de cargar: su toque permite que la música suene desde el inicio */
+        .boton-entrar {
+            margin-top: clamp(12px, 2.4vh, 22px);
+            padding: 13px 28px;
+            border-radius: 999px;
+            border: 1px solid #e2bb55;
+            background: rgba(212, 175, 55, .18);
+            color: #fbeab0;
+            font: 600 14px/1 Montserrat, Archivo, system-ui, sans-serif;
+            letter-spacing: .14em;
+            cursor: pointer;
+            text-shadow: 0 1px 6px rgba(3, 10, 29, .8);
+            animation: aparece .6s ease both, invita 1.8s .6s ease-in-out infinite;
+        }
+
+        .boton-entrar[hidden] {
+            display: none;
+        }
+
+        .boton-entrar:hover {
+            background: rgba(212, 175, 55, .32);
+        }
+
+        .boton-entrar:active {
+            transform: scale(.96);
+        }
+
         /* Aviso chiquito de paciencia: aparece recién después de unos segundos */
         .carga-aviso {
             max-width: 280px;
@@ -989,6 +1016,7 @@
             </div>
 
             <div class="carga-puntos" aria-hidden="true"><span></span><span></span><span></span></div>
+            <button type="button" class="boton-entrar" id="boton-entrar" hidden>ENTRAR CON MÚSICA ♪</button>
             <p class="carga-aviso">Son muchas fotos: si tardan en aparecer, ¡tenenos paciencia!</p>
         </div>
     </div>
@@ -1037,9 +1065,30 @@
                 }, 1000);
             }
 
+            var esperandoToque = false;
+
+            // Cuando todo cargó: se intenta poner la música. Si el navegador la bloquea (lo normal),
+            // aparece el botón "Entrar con música" y la galería se abre con ese toque, con la canción sonando.
+            function intentarEntrar() {
+                if (yaSeFue || esperandoToque) return;
+                if (modoAjuste || !window.intentarMusica) return ocultarPantallaDeCarga();
+                window.intentarMusica().then(function (estado) {
+                    if (estado !== "bloqueada") return ocultarPantallaDeCarga();   // ya suena, o no hay canción
+                    esperandoToque = true;
+                    var botonEntrar = document.getElementById("boton-entrar");
+                    pantalla.querySelector(".carga-puntos").style.display = "none";
+                    botonEntrar.hidden = false;
+                    botonEntrar.focus({ preventScroll: true });
+                    botonEntrar.addEventListener("click", function () {
+                        window.intentarMusica();   // este toque es el permiso para que suene
+                        ocultarPantallaDeCarga();
+                    });
+                });
+            }
+
             function alTerminarDeCargar() {
                 var falta = Math.max(0, tiempoMinimoMs - (Date.now() - horaDeInicio));
-                setTimeout(ocultarPantallaDeCarga, falta);
+                setTimeout(intentarEntrar, falta);
             }
 
             if (document.readyState === "complete") {
@@ -1047,7 +1096,7 @@
             } else {
                 window.addEventListener("load", alTerminarDeCargar);
             }
-            setTimeout(ocultarPantallaDeCarga, 15000);   // por si algo tarda demasiado, nunca queda trabada
+            setTimeout(intentarEntrar, 15000);   // por si algo tarda demasiado, nunca queda trabada
         })();
     </script>
 
@@ -1495,7 +1544,7 @@
         }
         // Por si la pantalla de carga no está (o algo falla), la galería nunca queda escondida
         if (!document.getElementById("pantalla-carga")) mostrarGaleria();
-        setTimeout(mostrarGaleria, 16000);
+        setTimeout(mostrarGaleria, 120000);
 
         // Giro automático: cada tanto pasa a la siguiente momento. Se frena si la persona toca algo
         // y retoma a los 9 segundos sin actividad. No gira con la pestaña en segundo plano.
@@ -1612,6 +1661,18 @@
                 aviso.hidden = false;
                 console.warn("No se pudo cargar la canción. Revisá que exista audio/cancion.mp3");
             });
+
+            // La usa la pantalla de carga: intenta poner la música y dice cómo salió
+            //   "ok" -> suena | "bloqueada" -> el navegador pide un toque | "sin-archivo" -> no se pudo leer la canción
+            window.intentarMusica = function () {
+                return new Promise(function (resolver) {
+                    var intento = audio.play();
+                    if (!intento || !intento.then) return resolver("ok");
+                    intento.then(function () { resolver("ok"); }, function (error) {
+                        resolver(error && error.name === "NotAllowedError" ? "bloqueada" : "sin-archivo");
+                    });
+                });
+            };
 
             reproducir();   // por si el navegador la deja sonar sola
         })();
